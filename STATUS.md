@@ -2,6 +2,30 @@
 
 _Last updated: 2026-12-23_
 
+## Follow-up on preview responsiveness
+
+- [x] Move video header reads off the UI thread, retain active frame requests independently,
+  and index nearest-frame lookups. Scope: preview. Goal: avoid UI stalls and duplicate decodes.
+- [x] Move thumbnail cache writes to a bounded background queue, retain smaller textures during
+  resizing, and budget texture uploads per UI frame. Scope: browsing. Goal: smoother scrolling.
+- [ ] Measure cold and warm latency on representative folders and high-resolution clips.
+  Owner: Paul. The decoder still comes from FilmCraft.
+- **Finding:** the full CI run exposed two UI layout assertions and a cache-write timing race.
+  The duplicate-request race was fixed by keeping jobs registered until results are collected.
+  Owner: AssetCraft. Layout assertions remain to investigate independently.
+
+## Thumbnail and video responsiveness (2026-12-23)
+
+- [x] Deliver decoded thumbnails before encoding and writing the disk cache. Scope: thumbnail
+  workers. Goal: show visible cells sooner. Owner: AssetCraft.
+- [x] Keep repeated thumbnail requests at their existing queue position when priority is unchanged.
+  Scope: scrolling. Goal: reduce per-frame queue churn. Owner: AssetCraft.
+- [x] Index decoded video frames for faster cache hits and cap automatic decoder concurrency at
+  four workers. Scope: video preview. Goal: reduce lookup and CPU contention. Owner: AssetCraft.
+- [ ] Measure cold/warm folder latency and sustained playback on the target machine. The codec
+  remains FilmCraft's; independent decoding and GPU acceleration remain unimplemented.
+  Next action: benchmark representative high-resolution clips and large folders. Owner: Paul.
+
 **Decision (Paul, 2026-10-14): the repo moves to `F:\Script-Projects\ArtCrafting\assetcraft`**, one folder per repo under `ArtCrafting`. CLAUDE.md and README.md paths updated; the older paths further down are history.
 
 ## Now (2026-10-22)
