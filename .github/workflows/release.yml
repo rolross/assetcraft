@@ -13,22 +13,71 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows-x64, bin: assetcraft.exe }
-          - { os: ubuntu-latest, name: linux-x64, bin: assetcraft }
-          - { os: macos-latest, name: macos-arm64, bin: assetcraft }
+          - { os: windows-latest, file: AssetCraft.exe }
+          - { os: ubuntu-latest, file: AssetCraft.flatpak }
+          - { os: macos-latest, file: AssetCraft.dmg }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgtk-3-dev libxkbcommon-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libgtk-3-dev libxkbcommon-dev flatpak flatpak-builder
       - run: cargo build -p assetcraft --release
-      - shell: bash
-        run: tar -czf assetcraft-${{ matrix.name }}.tar.gz -C target/release ${{ matrix.bin }}
+
+      - if: runner.os == 'Windows'
+        shell: bash
+        run: cp target/release/assetcraft.exe AssetCraft.exe
+
+      - if: runner.os == 'Linux'
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          mkdir pack && cp target/release/assetcraft pack/
+          cat > pack/app.yml <<'EOF'
+          app-id: io.github.assetcraft_fork.AssetCraft
+          runtime: org.freedesktop.Platform
+          runtime-version: '24.08'
+          sdk: org.freedesktop.Sdk
+          command: assetcraft
+          finish-args:
+            - --share=ipc
+            - --socket=wayland
+            - --socket=fallback-x11
+            - --socket=pulseaudio
+            - --device=dri
+            - --filesystem=host
+          modules:
+            - name: assetcraft
+              buildsystem: simple
+              build-commands:
+                - install -Dm755 assetcraft /app/bin/assetcraft
+              sources:
+                - type: file
+                  path: assetcraft
+          EOF
+          flatpak-builder --user --install-deps-from=flathub --repo=repo build pack/app.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo repo AssetCraft.flatpak io.github.assetcraft_fork.AssetCraft
+
+      - if: runner.os == 'macOS'
+        run: |
+          mkdir -p dmg/AssetCraft.app/Contents/MacOS
+          cp target/release/assetcraft dmg/AssetCraft.app/Contents/MacOS/
+          cat > dmg/AssetCraft.app/Contents/Info.plist <<'EOF'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleExecutable</key><string>assetcraft</string>
+            <key>CFBundleIdentifier</key><string>io.github.assetcraft-fork</string>
+            <key>CFBundleName</key><string>AssetCraft</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          EOF
+          codesign --force --deep -s - dmg/AssetCraft.app
+          hdiutil create -volname AssetCraft -srcfolder dmg -ov -format UDZO AssetCraft.dmg
+
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.name }}
-          path: assetcraft-${{ matrix.name }}.tar.gz
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
       - if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
-          files: assetcraft-${{ matrix.name }}.tar.gz
+          files: ${{ matrix.file }}
